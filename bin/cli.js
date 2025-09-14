@@ -3,10 +3,74 @@ const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 
+// 解析命令行参数
+function parseArgs() {
+  const args = process.argv.slice(2);
+  const config = {
+    configPath: './config.json'
+  };
+  
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--config' && i + 1 < args.length) {
+      config.configPath = args[i + 1];
+      i++; // 跳过下一个参数
+    } else if (args[i] === '--help' || args[i] === '-h') {
+      console.log(`
+MCP MySQL Server
+
+用法: mcp-server-mysql [选项]
+
+选项:
+  --config <path>    指定配置文件路径 (默认: ./config.json)
+  --help, -h         显示帮助信息
+
+示例:
+  mcp-server-mysql --config /path/to/config.json
+  mcp-server-mysql --config ./my-config.json
+      `);
+      process.exit(0);
+    }
+  }
+  
+  return config;
+}
+
+// 加载配置文件
+function loadConfig(configPath) {
+  try {
+    const fullPath = path.resolve(configPath);
+    if (!fs.existsSync(fullPath)) {
+      throw new Error(`配置文件不存在: ${fullPath}`);
+    }
+    
+    const configContent = fs.readFileSync(fullPath, 'utf8');
+    const config = JSON.parse(configContent);
+    
+    // 验证配置结构
+    if (!config.mysql) {
+      throw new Error('配置文件缺少 mysql 配置');
+    }
+    if (!config.permissions) {
+      throw new Error('配置文件缺少 permissions 配置');
+    }
+    if (!config.logging) {
+      throw new Error('配置文件缺少 logging 配置');
+    }
+    
+    return config;
+  } catch (error) {
+    console.error(`加载配置文件失败: ${error.message}`);
+    process.exit(1);
+  }
+}
+
+// 全局配置变量
+let globalConfig = null;
+
 // 日志配置
 const getLogConfig = () => {
-  const logDir = process.env.MCP_LOG_DIR || './logs';
-  const logFile = process.env.MCP_LOG_FILE || 'mcp-mysql-cli.log';
+  const logDir = globalConfig?.logging?.logDir || './logs';
+  const logFile = globalConfig?.logging?.logFile || 'mcp-mysql-cli.log';
   return {
     dir: logDir,
     file: logFile,
@@ -46,6 +110,10 @@ const writeLog = (level, message, data = null) => {
   console.error(`[${level}] ${message}`);
 };
 
+// 解析命令行参数并加载配置
+const args = parseArgs();
+globalConfig = loadConfig(args.configPath);
+
 // Get server script path
 const serverPath = path.resolve(__dirname, '../src/server-final.js');
 
@@ -57,36 +125,49 @@ if (!fs.existsSync(serverPath)) {
 }
 
 writeLog('INFO', `Starting MCP MySQL server from: ${serverPath}`);
-
-
+writeLog('INFO', `Using config file: ${path.resolve(args.configPath)}`);
 
 let server = null;
 
 // Function to start server
 function startServer() {
-  // Create environment object
+  // 将配置传递给服务器进程
   const env = {
     ...process.env,
-    // Ensure environment variables are passed
-    MYSQL_HOST: process.env.MYSQL_HOST || 'localhost',
-    MYSQL_PORT: process.env.MYSQL_PORT || '3306',
-    MYSQL_USER: process.env.MYSQL_USER || 'root',
-    MYSQL_PASSWORD: process.env.MYSQL_PASSWORD || '',
-    MYSQL_DATABASE: process.env.MYSQL_DATABASE || '',
-    MCP_LOG_DIR: process.env.MCP_LOG_DIR || './logs',
-    MCP_LOG_FILE: process.env.MCP_LOG_FILE || 'mcp-mysql.log',
-    MCP_DDL_LOG_FILE: process.env.MCP_DDL_LOG_FILE || 'ddl.sql',
+    // 传递配置文件路径
+    MCP_CONFIG_PATH: path.resolve(args.configPath),
+    // 为了向后兼容，也传递环境变量（但优先使用配置文件）
+    MYSQL_HOST: globalConfig.mysql.host,
+    MYSQL_PORT: globalConfig.mysql.port.toString(),
+    MYSQL_USER: globalConfig.mysql.user,
+    MYSQL_PASSWORD: globalConfig.mysql.password,
+    MYSQL_DATABASE: globalConfig.mysql.database,
+    MCP_LOG_DIR: globalConfig.logging.logDir,
+    MCP_LOG_FILE: globalConfig.logging.logFile,
+    MCP_DDL_LOG_FILE: globalConfig.logging.ddlLogFile,
+    ALLOW_DDL: globalConfig.permissions.allowDDL.toString(),
+    ALLOW_DROP: globalConfig.permissions.allowDrop.toString(),
+    ALLOW_DELETE: globalConfig.permissions.allowDelete.toString()
   };
 
-  writeLog('INFO', 'Starting MCP MySQL server with environment:', {
-    MYSQL_HOST: env.MYSQL_HOST,
-    MYSQL_PORT: env.MYSQL_PORT,
-    MYSQL_USER: env.MYSQL_USER,
-    MYSQL_DATABASE: env.MYSQL_DATABASE,
-    ALLOW_DDL: process.env.ALLOW_DDL,
-    ALLOW_DROP: process.env.ALLOW_DROP,
-    ALLOW_DELETE: process.env.ALLOW_DELETE,
-    MCP_DDL_LOG_FILE: process.env.MCP_DDL_LOG_FILE || 'ddl.sql'
+  writeLog('INFO', 'Starting MCP MySQL server with config:', {
+    configFile: path.resolve(args.configPath),
+    mysql: {
+      host: globalConfig.mysql.host,
+      port: globalConfig.mysql.port,
+      user: globalConfig.mysql.user,
+      database: globalConfig.mysql.database
+    },
+    permissions: {
+      allowDDL: globalConfig.permissions.allowDDL,
+      allowDrop: globalConfig.permissions.allowDrop,
+      allowDelete: globalConfig.permissions.allowDelete
+    },
+    logging: {
+      logDir: globalConfig.logging.logDir,
+      logFile: globalConfig.logging.logFile,
+      ddlLogFile: globalConfig.logging.ddlLogFile
+    }
   });
 
   server = spawn('node', [serverPath], {

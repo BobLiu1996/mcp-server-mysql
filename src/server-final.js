@@ -2,6 +2,42 @@ const mysql = require('mysql2/promise');
 const fs = require('fs');
 const path = require('path');
 
+// 全局配置变量
+let globalConfig = null;
+let serverInstanceName = 'mysql';
+
+// 加载配置文件
+function loadConfig() {
+  try {
+    // 优先使用环境变量中的配置文件路径
+    const configPath = process.env.MCP_CONFIG_PATH || './config.json';
+    const fullPath = path.resolve(configPath);
+    
+    if (!fs.existsSync(fullPath)) {
+      throw new Error(`配置文件不存在: ${fullPath}`);
+    }
+    
+    const configContent = fs.readFileSync(fullPath, 'utf8');
+    const config = JSON.parse(configContent);
+    
+    // 验证配置结构
+    if (!config.mysql) {
+      throw new Error('配置文件缺少 mysql 配置');
+    }
+    if (!config.permissions) {
+      throw new Error('配置文件缺少 permissions 配置');
+    }
+    if (!config.logging) {
+      throw new Error('配置文件缺少 logging 配置');
+    }
+    
+    return config;
+  } catch (error) {
+    console.error(`加载配置文件失败: ${error.message}`);
+    process.exit(1);
+  }
+}
+
 // In-memory log storage
 const operationLogs = [];
 const ddlSqlLogs = [];
@@ -10,9 +46,19 @@ const MAX_DDL_LOGS = 500;
 
 // Get log directory and filename
 const getLogConfig = () => {
-  const logDir = process.env.MCP_LOG_DIR || './logs';
-  const logFile = process.env.MCP_LOG_FILE || 'mcp-mysql.log';
-  const ddlLogFile = process.env.MCP_DDL_LOG_FILE || 'ddl.sql';
+  let logDir = globalConfig?.logging?.logDir || './logs';
+  const logFile = globalConfig?.logging?.logFile || 'mcp-mysql.log';
+  const ddlLogFile = globalConfig?.logging?.ddlLogFile || 'ddl.sql';
+  
+  // 如果使用相对路径，为每个服务器实例生成唯一的日志目录
+  if (!path.isAbsolute(logDir)) {
+    const configPath = process.env.MCP_CONFIG_PATH || './config.json';
+    const configName = path.basename(configPath, '.json');
+    const timestamp = Date.now();
+    const processId = process.pid;
+    logDir = path.join(logDir, `${configName}-${processId}-${timestamp}`);
+  }
+  
   return {
     dir: logDir,
     file: logFile,
@@ -123,24 +169,34 @@ const logDdlSqlOperation = (sql, result, error = null) => {
 
 // MySQL connection configuration
 const getDbConfig = () => ({
-  host: process.env.MYSQL_HOST || 'localhost',
-  port: process.env.MYSQL_PORT ? parseInt(process.env.MYSQL_PORT) : 3306,
-  user: process.env.MYSQL_USER || 'root',
-  password: process.env.MYSQL_PASSWORD || '',
-  database: process.env.MYSQL_DATABASE || '',
+  host: globalConfig?.mysql?.host || 'localhost',
+  port: globalConfig?.mysql?.port || 3306,
+  user: globalConfig?.mysql?.user || 'root',
+  password: globalConfig?.mysql?.password || '',
+  database: globalConfig?.mysql?.database || '',
 });
 
-const ALLOW_DDL = process.env.ALLOW_DDL === 'true';
-const ALLOW_DROP = process.env.ALLOW_DROP === 'true';
-const ALLOW_DELETE = process.env.ALLOW_DELETE === 'true';
+// 加载配置
+globalConfig = loadConfig();
+
+// 从配置文件路径提取实例名称
+const configPath = process.env.MCP_CONFIG_PATH || './config.json';
+const configName = path.basename(configPath, '.json');
+serverInstanceName = configName.replace('config-', ''); // 移除 config- 前缀
+
+const ALLOW_DDL = globalConfig?.permissions?.allowDDL || false;
+const ALLOW_DROP = globalConfig?.permissions?.allowDrop || false;
+const ALLOW_DELETE = globalConfig?.permissions?.allowDelete || false;
 
 // 启动日志
 console.error('=== MCP MySQL Server Starting ===');
+console.error(`Instance: ${serverInstanceName}`);
 console.error(`Time: ${new Date().toISOString()}`);
+console.error(`Config file: ${process.env.MCP_CONFIG_PATH || './config.json'}`);
 console.error(`Environment: ALLOW_DDL=${ALLOW_DDL}, ALLOW_DROP=${ALLOW_DROP}, ALLOW_DELETE=${ALLOW_DELETE}`);
-console.error(`Database: ${process.env.MYSQL_HOST || 'localhost'}:${process.env.MYSQL_PORT || '3306'}`);
-console.error(`User: ${process.env.MYSQL_USER || 'root'}`);
-console.error(`Database: ${process.env.MYSQL_DATABASE || 'default'}`);
+console.error(`Database: ${globalConfig.mysql.host}:${globalConfig.mysql.port}`);
+console.error(`User: ${globalConfig.mysql.user}`);
+console.error(`Database: ${globalConfig.mysql.database || 'default'}`);
 console.error(`Started via: ${process.argv[1]}`);
 
 // 显示 DDL 日志配置
@@ -312,10 +368,10 @@ class FinalMCPServer {
 
   // Check permissions for DDL, DROP, DELETE operations
     async check_permissions(params) {
-    // Get environment variable configurations
-    const allowDDL = process.env.ALLOW_DDL === 'true';
-    const allowDrop = process.env.ALLOW_DROP === 'true';
-    const allowDelete = process.env.ALLOW_DELETE === 'true';
+    // Get configuration from config file
+    const allowDDL = globalConfig?.permissions?.allowDDL || false;
+    const allowDrop = globalConfig?.permissions?.allowDrop || false;
+    const allowDelete = globalConfig?.permissions?.allowDelete || false;
 
     return {
       allowDDL: allowDDL,
@@ -327,10 +383,10 @@ class FinalMCPServer {
         database: getDbConfig().database,
         user: getDbConfig().user
       },
-      environmentVariables: {
-        ALLOW_DDL: allowDDL,
-        ALLOW_DROP: allowDrop,
-        ALLOW_DELETE: allowDelete
+      configFile: {
+        allowDDL: allowDDL,
+        allowDrop: allowDrop,
+        allowDelete: allowDelete
       }
     };
   }
@@ -478,8 +534,8 @@ class FinalMCPServer {
           result = {
             tools: [
               {
-                name: 'sql_query',
-                description: 'Execute SQL query, supports DDL and DML operations',
+                name: `${serverInstanceName}_sql_query`,
+                description: `Execute SQL query on ${serverInstanceName} database, supports DDL and DML operations`,
                 inputSchema: {
                   type: 'object',
                   properties: {
@@ -492,16 +548,16 @@ class FinalMCPServer {
                 }
               },
               {
-                name: 'get_database_info',
-                description: 'Get database information, including database list, table list and configuration information',
+                name: `${serverInstanceName}_get_database_info`,
+                description: `Get ${serverInstanceName} database information, including database list, table list and configuration information`,
                 inputSchema: {
                   type: 'object',
                   properties: {}
                 }
               },
               {
-                name: 'get_operation_logs',
-                description: 'Get operation logs',
+                name: `${serverInstanceName}_get_operation_logs`,
+                description: `Get ${serverInstanceName} operation logs`,
                 inputSchema: {
                   type: 'object',
                   properties: {
@@ -517,16 +573,16 @@ class FinalMCPServer {
                 }
               },
               {
-                name: 'check_permissions',
-                description: 'Check database permissions for DDL, DROP, DELETE and other operations',
+                name: `${serverInstanceName}_check_permissions`,
+                description: `Check ${serverInstanceName} database permissions for DDL, DROP, DELETE and other operations`,
                 inputSchema: {
                   type: 'object',
                   properties: {}
                 }
               },
               {
-                name: 'get_ddl_sql_logs',
-                description: 'Get DDL SQL operation logs',
+                name: `${serverInstanceName}_get_ddl_sql_logs`,
+                description: `Get ${serverInstanceName} DDL SQL operation logs`,
                 inputSchema: {
                   type: 'object',
                   properties: {
@@ -547,10 +603,10 @@ class FinalMCPServer {
               ALLOW_DDL: ALLOW_DDL,
               ALLOW_DROP: ALLOW_DROP,
               ALLOW_DELETE: ALLOW_DELETE,
-              MYSQL_HOST: process.env.MYSQL_HOST || 'localhost',
-              MYSQL_PORT: process.env.MYSQL_PORT || '3306',
-              MYSQL_USER: process.env.MYSQL_USER || 'root',
-              MYSQL_DATABASE: process.env.MYSQL_DATABASE || '',
+              MYSQL_HOST: globalConfig.mysql.host,
+              MYSQL_PORT: globalConfig.mysql.port.toString(),
+              MYSQL_USER: globalConfig.mysql.user,
+              MYSQL_DATABASE: globalConfig.mysql.database,
               serverInfo: {
                 name: this.name,
                 version: this.version
@@ -634,12 +690,18 @@ class FinalMCPServer {
             throw new Error('Missing tool name');
           }
 
+          // 处理带实例前缀的工具名称
+          let actualMethodName = name;
+          if (name.startsWith(`${serverInstanceName}_`)) {
+            actualMethodName = name.replace(`${serverInstanceName}_`, '');
+          }
+
           // Check if method exists
-          if (!this[name]) {
+          if (!this[actualMethodName]) {
             throw new Error(`Unknown tool: ${name}`);
           }
 
-          result = await this[name](args || {});
+          result = await this[actualMethodName](args || {});
 
           // Tool call results need to be wrapped in content
           // Ensure return format complies with MCP protocol

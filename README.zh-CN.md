@@ -4,7 +4,13 @@
 
 ## 版本历史
 
-### v2.0.1 (最新版本)
+### v2.0.2 (最新版本)
+- ✅ **配置文件支持**：新增 JSON 配置文件支持，支持 `--config` 参数
+- ✅ **命令行参数**：新增 `--help` 和 `--config` 命令行选项
+- ✅ **向后兼容性**：保持环境变量支持作为备选方案
+- ✅ **增强文档**：更新 README 文档，包含配置示例和使用说明
+
+### v2.0.1
 - ✅ **DDL SQL 日志记录**：新增专门的 DDL SQL 操作日志记录到 `ddl.sql` 文件
 - ✅ **仅记录成功操作**：只有成功的 DDL 操作才会记录到 SQL 文件中
 - ✅ **时间戳条目**：每个 DDL 操作都包含精确的时间戳注释
@@ -32,12 +38,12 @@
 
 ### 全局安装（推荐）
 ```bash
-npm install -g @liangshanli/mcp-server-mysql
+npm install -g @bobliu1996/mcp-server-mysql
 ```
 
 ### 本地安装
 ```bash
-npm install @liangshanli/mcp-server-mysql
+npm install @bobliu1996/mcp-server-mysql
 ```
 
 ### 从源码安装
@@ -49,39 +55,116 @@ npm install
 
 ## 配置
 
-设置环境变量：
+### 配置文件
 
-```bash
-export MYSQL_HOST=localhost
-export MYSQL_PORT=3306
-export MYSQL_USER=root
-export MYSQL_PASSWORD=your_password
-export MYSQL_DATABASE=your_database
-export ALLOW_DDL=true
-export ALLOW_DROP=false
-export ALLOW_DELETE=false
+服务器现在使用 JSON 配置文件进行配置，支持 `--config` 参数指定配置文件路径。
+
+#### 配置文件结构
+
+```json
+{
+  "mysql": {
+    "host": "localhost",
+    "port": 3306,
+    "user": "root",
+    "password": "",
+    "database": ""
+  },
+  "permissions": {
+    "allowDDL": false,
+    "allowDrop": false,
+    "allowDelete": false
+  },
+  "logging": {
+    "logDir": "./logs",
+    "logFile": "mcp-mysql.log",
+    "ddlLogFile": "ddl.sql"
+  }
+}
+```
+
+#### 配置参数说明
+
+| 配置项 | 描述 | 默认值 |
+|--------|------|--------|
+| `mysql.host` | MySQL 服务器地址 | `localhost` |
+| `mysql.port` | MySQL 服务器端口 | `3306` |
+| `mysql.user` | MySQL 用户名 | `root` |
+| `mysql.password` | MySQL 密码 | `` |
+| `mysql.database` | 默认数据库 | `` |
+| `permissions.allowDDL` | 是否允许DDL操作 | `false` |
+| `permissions.allowDrop` | 是否允许DROP操作 | `false` |
+| `permissions.allowDelete` | 是否允许DELETE操作 | `false` |
+| `logging.logDir` | 日志目录 | `./logs` |
+| `logging.logFile` | 日志文件名 | `mcp-mysql.log` |
+| `logging.ddlLogFile` | DDL日志文件名 | `ddl.sql` |
+
+#### 配置示例
+
+**基本配置 (config.json):**
+```json
+{
+  "mysql": {
+    "host": "localhost",
+    "port": 3306,
+    "user": "root",
+    "password": "your_password",
+    "database": "test_db"
+  },
+  "permissions": {
+    "allowDDL": true,
+    "allowDrop": false,
+    "allowDelete": true
+  },
+  "logging": {
+    "logDir": "./logs",
+    "logFile": "mcp-mysql.log",
+    "ddlLogFile": "ddl.sql"
+  }
+}
 ```
 
 ## 使用方法
 
-### 1. 全局安装后直接运行
+### 1. 使用默认配置文件
 ```bash
+# 全局安装后直接运行（使用默认的 config.json）
 mcp-server-mysql
+
+# 使用 npx 运行（推荐）
+npx @bobliu1996/mcp-server-mysql
 ```
 
-### 2. 使用 npx 运行（推荐）
+### 2. 指定配置文件
 ```bash
-npx @liangshanli/mcp-server-mysql
+# 使用自定义配置文件
+mcp-server-mysql --config /path/to/your-config.json
+
+# 使用 npx 运行
+npx @bobliu1996/mcp-server-mysql --config ./my-config.json
 ```
 
-### 3. 直接启动（源码安装）
+### 3. 查看帮助
 ```bash
+mcp-server-mysql --help
+```
+
+### 4. 直接启动（源码安装）
+```bash
+# 使用默认配置
 npm start
+
+# 使用自定义配置
+npm start -- --config ./my-config.json
 ```
 
-### 4. 托管启动（推荐用于生产环境）
+### 5. 托管启动（推荐用于生产环境）
 ```bash
+# 使用默认配置
 npm run start-managed
+
+# 使用自定义配置
+npm run start-managed -- --config ./prod-config.json
 ```
 
 托管启动提供以下功能：
@@ -90,10 +173,114 @@ npm run start-managed
 - 进程管理
 - 日志记录
 
-### 5. 开发模式
+### 6. 开发模式
 ```bash
 npm run dev
 ```
+
+## 多实例配置
+
+### 同时运行多个 MCP 服务器
+
+当您需要在同一个 Cursor 编辑器中同时连接多个不同的 MySQL 数据库时，可以配置多个 MCP 服务器实例。
+
+#### 配置步骤
+
+1. **创建不同的配置文件**：
+
+**config-dev.json** (开发环境)：
+```json
+{
+  "mysql": {
+    "host": "localhost",
+    "port": 3306,
+    "user": "dev_user",
+    "password": "dev_password",
+    "database": "dev_database"
+  },
+  "permissions": {
+    "allowDDL": true,
+    "allowDrop": true,
+    "allowDelete": true
+  },
+  "logging": {
+    "logDir": "./logs",
+    "logFile": "mcp-mysql-dev.log",
+    "ddlLogFile": "ddl-dev.sql"
+  }
+}
+```
+
+**config-prod.json** (生产环境)：
+```json
+{
+  "mysql": {
+    "host": "prod-mysql.example.com",
+    "port": 3306,
+    "user": "prod_user",
+    "password": "prod_password",
+    "database": "prod_database"
+  },
+  "permissions": {
+    "allowDDL": false,
+    "allowDrop": false,
+    "allowDelete": false
+  },
+  "logging": {
+    "logDir": "./logs",
+    "logFile": "mcp-mysql-prod.log",
+    "ddlLogFile": "ddl-prod.sql"
+  }
+}
+```
+
+2. **配置 Cursor 的 mcp.json**：
+```json
+{
+  "mcpServers": {
+    "mysql-dev": {
+      "command": "npx",
+      "args": ["@bobliu1996/mcp-server-mysql", "--config", "./config-dev.json"]
+    },
+    "mysql-prod": {
+      "command": "npx",
+      "args": ["@bobliu1996/mcp-server-mysql", "--config", "./config-prod.json"]
+    }
+  }
+}
+```
+
+#### 自动日志隔离
+
+服务器会自动为每个实例创建独立的日志目录，避免文件冲突：
+
+- 开发环境日志：`./logs/config-dev-{PID}-{timestamp}/mcp-mysql-dev.log`
+- 生产环境日志：`./logs/config-prod-{PID}-{timestamp}/mcp-mysql-prod.log`
+
+#### 工具名称隔离
+
+每个服务器实例的工具名称会自动添加实例前缀，避免工具冲突：
+
+**开发环境实例 (config-dev.json)**：
+- `dev_sql_query` - 执行开发数据库的 SQL 查询
+- `dev_get_database_info` - 获取开发数据库信息
+- `dev_get_operation_logs` - 获取开发环境操作日志
+- `dev_check_permissions` - 检查开发环境权限
+- `dev_get_ddl_sql_logs` - 获取开发环境 DDL 日志
+
+**生产环境实例 (config-prod.json)**：
+- `prod_sql_query` - 执行生产数据库的 SQL 查询
+- `prod_get_database_info` - 获取生产数据库信息
+- `prod_get_operation_logs` - 获取生产环境操作日志
+- `prod_check_permissions` - 检查生产环境权限
+- `prod_get_ddl_sql_logs` - 获取生产环境 DDL 日志
+
+#### 使用建议
+
+- **不同环境**：为开发、测试、生产环境创建不同的配置文件
+- **不同数据库**：为不同的数据库项目创建独立的配置
+- **权限控制**：根据环境设置不同的权限级别
+- **日志管理**：每个实例都有独立的日志文件，便于调试和监控
 
 ## 编辑器集成
 
@@ -101,12 +288,41 @@ npm run dev
 
 1. 在项目根目录创建 `.cursor/mcp.json` 文件：
 
+**使用配置文件方式（推荐）：**
 ```json
 {
   "mcpServers": {
     "mysql": {
       "command": "npx",
-      "args": ["@liangshanli/mcp-server-mysql"],
+      "args": ["@bobliu1996/mcp-server-mysql", "--config", "./config.json"]
+    }
+  }
+}
+```
+
+**多实例配置（支持同时运行多个服务器）：**
+```json
+{
+  "mcpServers": {
+    "mysql-dev": {
+      "command": "npx",
+      "args": ["@bobliu1996/mcp-server-mysql", "--config", "./config-dev.json"]
+    },
+    "mysql-prod": {
+      "command": "npx",
+      "args": ["@bobliu1996/mcp-server-mysql", "--config", "./config-prod.json"]
+    }
+  }
+}
+```
+
+**使用环境变量方式（向后兼容）：**
+```json
+{
+  "mcpServers": {
+    "mysql": {
+      "command": "npx",
+      "args": ["@bobliu1996/mcp-server-mysql"],
       "env": {
         "MYSQL_HOST": "your_host",
         "MYSQL_PORT": "3306",
@@ -127,12 +343,25 @@ npm run dev
 1. 安装 VS Code 的 MCP 扩展
 2. 创建 `.vscode/settings.json` 文件：
 
+**使用配置文件方式（推荐）：**
 ```json
 {
   "mcp.servers": {
     "mysql": {
       "command": "npx",
-      "args": ["@liangshanli/mcp-server-mysql"],
+      "args": ["@bobliu1996/mcp-server-mysql", "--config", "./config.json"]
+    }
+  }
+}
+```
+
+**使用环境变量方式（向后兼容）：**
+```json
+{
+  "mcp.servers": {
+    "mysql": {
+      "command": "npx",
+      "args": ["@bobliu1996/mcp-server-mysql"],
       "env": {
         "MYSQL_HOST": "your_host",
         "MYSQL_PORT": "3306",
@@ -334,7 +563,7 @@ npm test
 
 ### 1. 安装包
 ```bash
-npm install -g @liangshanli/mcp-server-mysql
+npm install -g @bobliu1996/mcp-server-mysql
 ```
 
 ### 2. 配置环境变量

@@ -4,13 +4,75 @@ const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 
+// 解析命令行参数
+function parseArgs() {
+  const args = process.argv.slice(2);
+  const config = {
+    configPath: './config.json'
+  };
+  
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--config' && i + 1 < args.length) {
+      config.configPath = args[i + 1];
+      i++; // 跳过下一个参数
+    } else if (args[i] === '--help' || args[i] === '-h') {
+      console.log(`
+MCP MySQL Server Manager
+
+用法: node start-server.js [选项]
+
+选项:
+  --config <path>    指定配置文件路径 (默认: ./config.json)
+  --help, -h         显示帮助信息
+
+示例:
+  node start-server.js --config /path/to/config.json
+  node start-server.js --config ./my-config.json
+      `);
+      process.exit(0);
+    }
+  }
+  
+  return config;
+}
+
+// 加载配置文件
+function loadConfig(configPath) {
+  try {
+    const fullPath = path.resolve(configPath);
+    if (!fs.existsSync(fullPath)) {
+      throw new Error(`配置文件不存在: ${fullPath}`);
+    }
+    
+    const configContent = fs.readFileSync(fullPath, 'utf8');
+    const config = JSON.parse(configContent);
+    
+    // 验证配置结构
+    if (!config.mysql) {
+      throw new Error('配置文件缺少 mysql 配置');
+    }
+    if (!config.permissions) {
+      throw new Error('配置文件缺少 permissions 配置');
+    }
+    if (!config.logging) {
+      throw new Error('配置文件缺少 logging 配置');
+    }
+    
+    return config;
+  } catch (error) {
+    console.error(`加载配置文件失败: ${error.message}`);
+    process.exit(1);
+  }
+}
+
 class ServerManager {
-  constructor() {
+  constructor(config) {
     this.serverProcess = null;
     this.restartCount = 0;
     this.maxRestarts = 10;
     this.restartDelay = 5000; // 5 seconds
     this.serverPath = path.resolve(__dirname, 'src/server-final.js');
+    this.config = config;
   }
 
   start() {
@@ -19,16 +81,23 @@ class ServerManager {
   }
 
   spawnServer() {
-    // Set environment variables
+    // 将配置传递给服务器进程
     const env = {
       ...process.env,
-      MYSQL_HOST: process.env.MYSQL_HOST || 'localhost',
-      MYSQL_PORT: process.env.MYSQL_PORT || '3306',
-      MYSQL_USER: process.env.MYSQL_USER || 'root',
-      MYSQL_PASSWORD: process.env.MYSQL_PASSWORD || '',
-      MYSQL_DATABASE: process.env.MYSQL_DATABASE || '',
-      MCP_LOG_DIR: process.env.MCP_LOG_DIR || './logs',
-      MCP_LOG_FILE: process.env.MCP_LOG_FILE || 'mcp-mysql.log'
+      // 传递配置文件路径
+      MCP_CONFIG_PATH: path.resolve(this.config.configPath),
+      // 为了向后兼容，也传递环境变量（但优先使用配置文件）
+      MYSQL_HOST: this.config.mysql.host,
+      MYSQL_PORT: this.config.mysql.port.toString(),
+      MYSQL_USER: this.config.mysql.user,
+      MYSQL_PASSWORD: this.config.mysql.password,
+      MYSQL_DATABASE: this.config.mysql.database,
+      MCP_LOG_DIR: this.config.logging.logDir,
+      MCP_LOG_FILE: this.config.logging.logFile,
+      MCP_DDL_LOG_FILE: this.config.logging.ddlLogFile,
+      ALLOW_DDL: this.config.permissions.allowDDL.toString(),
+      ALLOW_DROP: this.config.permissions.allowDrop.toString(),
+      ALLOW_DELETE: this.config.permissions.allowDelete.toString()
     };
 
     this.serverProcess = spawn('node', [this.serverPath], {
@@ -108,6 +177,10 @@ class ServerManager {
   }
 }
 
+// 解析命令行参数并加载配置
+const args = parseArgs();
+const config = loadConfig(args.configPath);
+
 // Start server manager
-const manager = new ServerManager();
+const manager = new ServerManager(config);
 manager.start(); 

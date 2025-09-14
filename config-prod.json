@@ -1,0 +1,19 @@
+{
+  "mysql": {
+    "host": "prod-mysql.example.com",
+    "port": 3306,
+    "user": "prod_user",
+    "password": "prod_password",
+    "database": "prod_database"
+  },
+  "permissions": {
+    "allowDDL": false,
+    "allowDrop": false,
+    "allowDelete": false
+  },
+  "logging": {
+    "logDir": "./logs",
+    "logFile": "mcp-mysql-prod.log",
+    "ddlLogFile": "ddl-prod.sql"
+  }
+}

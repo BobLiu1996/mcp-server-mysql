@@ -1,0 +1,19 @@
+{
+  "mysql": {
+    "host": "localhost",
+    "port": 3306,
+    "user": "root",
+    "password": "",
+    "database": ""
+  },
+  "permissions": {
+    "allowDDL": false,
+    "allowDrop": false,
+    "allowDelete": false
+  },
+  "logging": {
+    "logDir": "./logs",
+    "logFile": "mcp-mysql.log",
+    "ddlLogFile": "ddl.sql"
+  }
+}

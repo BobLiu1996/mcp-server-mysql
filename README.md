@@ -4,7 +4,13 @@ A MCP MySQL server with DDL support, permission control and operation logs.
 
 ## Version History
 
-### v2.0.1 (Latest)
+### v2.0.2 (Latest)
+- ✅ **Configuration File Support**: Added JSON configuration file support with `--config` parameter
+- ✅ **Command Line Arguments**: Added `--help` and `--config` command line options
+- ✅ **Backward Compatibility**: Maintained environment variable support as fallback
+- ✅ **Enhanced Documentation**: Updated README with configuration examples and usage instructions
+
+### v2.0.1
 - ✅ **DDL SQL Logging**: Added dedicated DDL SQL operation logging to `ddl.sql` file
 - ✅ **Success-Only Logging**: Only successful DDL operations are recorded to the SQL file
 - ✅ **Timestamped Entries**: Each DDL operation includes precise timestamp comments
@@ -32,12 +38,12 @@ A MCP MySQL server with DDL support, permission control and operation logs.
 
 ### Global Installation (Recommended)
 ```bash
-npm install -g @liangshanli/mcp-server-mysql
+npm install -g @bobliu1996/mcp-server-mysql
 ```
 
 ### Local Installation
 ```bash
-npm install @liangshanli/mcp-server-mysql
+npm install @bobliu1996/mcp-server-mysql
 ```
 
 ### From Source
@@ -49,39 +55,116 @@ npm install
 
 ## Configuration
 
-Set environment variables:
+### Configuration File
 
-```bash
-export MYSQL_HOST=localhost
-export MYSQL_PORT=3306
-export MYSQL_USER=root
-export MYSQL_PASSWORD=your_password
-export MYSQL_DATABASE=your_database
-export ALLOW_DDL=true
-export ALLOW_DROP=false
-export ALLOW_DELETE=false
+The server now uses JSON configuration files and supports the `--config` parameter to specify the configuration file path.
+
+#### Configuration File Structure
+
+```json
+{
+  "mysql": {
+    "host": "localhost",
+    "port": 3306,
+    "user": "root",
+    "password": "",
+    "database": ""
+  },
+  "permissions": {
+    "allowDDL": false,
+    "allowDrop": false,
+    "allowDelete": false
+  },
+  "logging": {
+    "logDir": "./logs",
+    "logFile": "mcp-mysql.log",
+    "ddlLogFile": "ddl.sql"
+  }
+}
+```
+
+#### Configuration Parameters
+
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `mysql.host` | MySQL server address | `localhost` |
+| `mysql.port` | MySQL server port | `3306` |
+| `mysql.user` | MySQL username | `root` |
+| `mysql.password` | MySQL password | `` |
+| `mysql.database` | Default database | `` |
+| `permissions.allowDDL` | Allow DDL operations | `false` |
+| `permissions.allowDrop` | Allow DROP operations | `false` |
+| `permissions.allowDelete` | Allow DELETE operations | `false` |
+| `logging.logDir` | Log directory | `./logs` |
+| `logging.logFile` | Log filename | `mcp-mysql.log` |
+| `logging.ddlLogFile` | DDL log filename | `ddl.sql` |
+
+#### Configuration Examples
+
+**Basic Configuration (config.json):**
+```json
+{
+  "mysql": {
+    "host": "localhost",
+    "port": 3306,
+    "user": "root",
+    "password": "your_password",
+    "database": "test_db"
+  },
+  "permissions": {
+    "allowDDL": true,
+    "allowDrop": false,
+    "allowDelete": true
+  },
+  "logging": {
+    "logDir": "./logs",
+    "logFile": "mcp-mysql.log",
+    "ddlLogFile": "ddl.sql"
+  }
+}
 ```
 
 ## Usage
 
-### 1. Direct Run (Global Installation)
+### 1. Using Default Configuration File
 ```bash
+# Direct run with default config.json
 mcp-server-mysql
+
+# Using npx (Recommended)
+npx @bobliu1996/mcp-server-mysql
 ```
 
-### 2. Using npx (Recommended)
+### 2. Specify Configuration File
 ```bash
-npx @liangshanli/mcp-server-mysql
+# Use custom configuration file
+mcp-server-mysql --config /path/to/your-config.json
+
+# Using npx
+npx @bobliu1996/mcp-server-mysql --config ./my-config.json
 ```
 
-### 3. Direct Start (Source Installation)
+### 3. Show Help
 ```bash
+mcp-server-mysql --help
+```
+
+### 4. Direct Start (Source Installation)
+```bash
+# Use default configuration
 npm start
+
+# Use custom configuration
+npm start -- --config ./my-config.json
 ```
 
-### 4. Managed Start (Recommended for Production)
+### 5. Managed Start (Recommended for Production)
 ```bash
+# Use default configuration
 npm run start-managed
+
+# Use custom configuration
+npm run start-managed -- --config ./prod-config.json
 ```
 
 Managed start provides:
@@ -90,7 +173,7 @@ Managed start provides:
 - Process management
 - Logging
 
-### 5. Development Mode
+### 6. Development Mode
 ```bash
 npm run dev
 ```
@@ -101,12 +184,46 @@ npm run dev
 
 1. Create `.cursor/mcp.json` file in your project root:
 
+**Using Configuration File (Recommended):**
 ```json
 {
   "mcpServers": {
     "mysql": {
       "command": "npx",
-      "args": ["@liangshanli/mcp-server-mysql"],
+      "args": ["@bobliu1996/mcp-server-mysql", "--config", "./config.json"]
+    }
+  }
+}
+```
+
+**Multiple Instances Configuration (Support running multiple servers simultaneously):**
+```json
+{
+  "mcpServers": {
+    "mysql-dev": {
+      "command": "npx",
+      "args": ["@bobliu1996/mcp-server-mysql", "--config", "./config-dev.json"]
+    },
+    "mysql-prod": {
+      "command": "npx",
+      "args": ["@bobliu1996/mcp-server-mysql", "--config", "./config-prod.json"]
+    }
+  }
+}
+```
+
+**Tool Name Isolation**: Each server instance automatically adds an instance prefix to tool names:
+
+- **Development Instance**: `dev_sql_query`, `dev_get_database_info`, etc.
+- **Production Instance**: `prod_sql_query`, `prod_get_database_info`, etc.
+
+**Using Environment Variables (Backward Compatible):**
+```json
+{
+  "mcpServers": {
+    "mysql": {
+      "command": "npx",
+      "args": ["@bobliu1996/mcp-server-mysql"],
       "env": {
         "MYSQL_HOST": "your_host",
         "MYSQL_PORT": "3306",
@@ -127,13 +244,25 @@ npm run dev
 1. Install the MCP extension for VS Code
 2. Create `.vscode/settings.json` file:
 
+**Using Configuration File (Recommended):**
 ```json
 {
   "mcp.servers": {
     "mysql": {
       "command": "npx",
-      "args": ["@liangshanli/mcp-server-mysql"],
-      "args": ["@liangshanli/mcp-server-mysql"],
+      "args": ["@bobliu1996/mcp-server-mysql", "--config", "./config.json"]
+    }
+  }
+}
+```
+
+**Using Environment Variables (Backward Compatible):**
+```json
+{
+  "mcp.servers": {
+    "mysql": {
+      "command": "npx",
+      "args": ["@bobliu1996/mcp-server-mysql"],
       "env": {
         "MYSQL_HOST": "your_host",
         "MYSQL_PORT": "3306",
@@ -335,7 +464,7 @@ npm test
 
 ### 1. Install Package
 ```bash
-npm install -g @liangshanli/mcp-server-mysql
+npm install -g @bobliu1996/mcp-server-mysql
 ```
 
 ### 2. Configure Environment Variables
